@@ -197,6 +197,9 @@ public final class Suggest {
                 (SHOULD_AUTO_CORRECT_USING_NON_WHITE_LISTED_SUGGESTION || whitelistedWord != null)
                 || (consideredWord.length() > 1 && (sourceDictionaryOfRemovedWord == null));
 
+        final boolean typedWordValidInAnyProfile =
+                !TextUtils.isEmpty(consideredWord)
+                        && mDictionaryFacilitator.isValidSpellingWord(consideredWord);
         final boolean hasAutoCorrection;
         // If correction is not enabled, we never auto-correct. This is for example for when
         // the setting "Auto-correction" is "off": we still suggest, but we don't auto-correct.
@@ -216,6 +219,8 @@ public final class Suggest {
                 || wordComposer.isMostlyCaps()
                 // We never auto-correct when suggestions are resumed because it would be unexpected
                 || wordComposer.isResumed()
+                // A word that is valid in any active language profile should not be auto-corrected.
+                || typedWordValidInAnyProfile
                 // If we don't have a main dictionary, we never want to auto-correct. The reason
                 // for this is, the user may have a contact whose name happens to match a valid
                 // word in their language, and it will unexpectedly auto-correct. For example, if
@@ -275,7 +280,8 @@ public final class Suggest {
             inputStyle = inputStyleIfNotPrediction;
         }
 
-        final boolean isTypedWordValid = firstOcurrenceOfTypedWordInSuggestions > -1
+        final boolean isTypedWordValid = typedWordValidInAnyProfile
+                || firstOcurrenceOfTypedWordInSuggestions > -1
                 || (!resultsArePredictions && !allowsToBeAutoCorrected);
         callback.onGetSuggestedWords(new SuggestedWords(suggestionsList,
                 suggestionResults.mRawSuggestions, typedWordInfo,

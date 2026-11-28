@@ -21,4 +21,7 @@
 <resources>
     <!-- Description for option enabling the use by the keyboards of sent/received messages, e-mail and typing history to improve suggestion accuracy [CHAR LIMIT=68] -->
     <string name="use_personalized_dicts_summary">Learn from your communications and typed data to improve suggestions</string>
+
+    <!-- Description for option enabling multilingual typing across all enabled languages [CHAR LIMIT=68] -->
+    <string name="multilingual_typing_summary">Show suggestions from all enabled languages</string>
 </resources>

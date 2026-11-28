@@ -133,7 +133,8 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         SuggestionStripView.Listener, SuggestionStripViewAccessor,
         ClipboardSuggestionMonitor.Listener,
         DictionaryFacilitator.DictionaryInitializationListener,
-        PermissionsManager.PermissionsResultCallback {
+        PermissionsManager.PermissionsResultCallback,
+        android.content.SharedPreferences.OnSharedPreferenceChangeListener {
     static final String TAG = LatinIME.class.getSimpleName();
     private static final boolean TRACE = false;
 
@@ -631,6 +632,8 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
 
         mHandler.onCreate();
         mClipboardSuggestionMonitor = new ClipboardSuggestionMonitor(this, this);
+        PreferenceManager.getDefaultSharedPreferences(this)
+                .registerOnSharedPreferenceChangeListener(this);
 
         // TODO: Resolve mutual dependencies of {@link #loadSettings()} and
         // {@link #resetDictionaryFacilitatorIfNecessary()}.
@@ -727,20 +730,45 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         final Locale subtypeSwitcherLocale = mRichImm.getCurrentSubtypeLocale();
         final Locale subtypeLocale;
         if (subtypeSwitcherLocale == null) {
-            // This happens in very rare corner cases - for example, immediately after a switch
-            // to LatinIME has been requested, about a frame later another switch happens. In this
-            // case, we are about to go down but we still don't know it, however the system tells
-            // us there is no current subtype.
             Log.e(TAG, "System is reporting no current subtype.");
             subtypeLocale = getResources().getConfiguration().locale;
         } else {
             subtypeLocale = subtypeSwitcherLocale;
         }
-        if (mDictionaryFacilitator.isForLocale(subtypeLocale)
+        final java.util.List<Locale> additionalLocales = getAdditionalDictionaryLocales(subtypeLocale);
+        if (mDictionaryFacilitator.isForLocales(subtypeLocale, additionalLocales)
                 && mDictionaryFacilitator.isForAccount(mSettings.getCurrent().mAccount)) {
             return;
         }
         resetDictionaryFacilitator(subtypeLocale);
+    }
+
+    private java.util.List<Locale> getAdditionalDictionaryLocales(final Locale primaryLocale) {
+        final java.util.ArrayList<Locale> locales = new java.util.ArrayList<>();
+        final java.util.HashSet<Locale> seen = new java.util.HashSet<>();
+        if (primaryLocale != null) {
+            seen.add(primaryLocale);
+        }
+        final SettingsValues settingsValues = mSettings.getCurrent();
+        if (settingsValues == null || !settingsValues.mMultilingualTypingEnabled) {
+            return locales;
+        }
+        for (final android.view.inputmethod.InputMethodSubtype subtype :
+                mRichImm.getMyEnabledInputMethodSubtypeList(true /* allowsImplicitlySelectedSubtypes */)) {
+            final Locale locale =
+                    com.android.inputmethod.compat.InputMethodSubtypeCompatUtils.getLocaleObject(
+                            subtype);
+            if (locale == null || seen.contains(locale)) {
+                continue;
+            }
+            if (com.android.inputmethod.latin.utils.SubtypeLocaleUtils.NO_LANGUAGE.equals(
+                    subtype.getLocale())) {
+                continue;
+            }
+            seen.add(locale);
+            locales.add(locale);
+        }
+        return locales;
     }
 
     /**
@@ -752,11 +780,13 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
     // TODO: make sure the current settings always have the right locales, and read from them.
     private void resetDictionaryFacilitator(final Locale locale) {
         final SettingsValues settingsValues = mSettings.getCurrent();
+        final java.util.List<Locale> additionalLocales = getAdditionalDictionaryLocales(locale);
         mDictionaryFacilitator.resetDictionaries(this /* context */, locale,
                 settingsValues.mUseContactsDict, settingsValues.mUsePersonalizedDicts,
                 false /* forceReloadMainDictionary */,
                 settingsValues.mAccount, "" /* dictNamePrefix */,
-                this /* DictionaryInitializationListener */);
+                this /* DictionaryInitializationListener */,
+                additionalLocales);
         if (settingsValues.mAutoCorrectionEnabledPerUserSettings) {
             mInputLogic.mSuggest.setAutoCorrectionThreshold(
                     settingsValues.mAutoCorrectionThreshold);
@@ -792,6 +822,8 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
 
     @Override
     public void onDestroy() {
+        PreferenceManager.getDefaultSharedPreferences(this)
+                .unregisterOnSharedPreferenceChangeListener(this);
         mDictionaryFacilitator.closeDictionaries();
         mSettings.onDestroy();
         unregisterReceiver(mHideSoftInputReceiver);
@@ -800,6 +832,14 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         unregisterReceiver(mDictionaryDumpBroadcastReceiver);
         mStatsUtilsManager.onDestroy(this /* context */);
         super.onDestroy();
+    }
+
+    @Override
+    public void onSharedPreferenceChanged(final android.content.SharedPreferences prefs,
+            final String key) {
+        if (Settings.PREF_KEY_MULTILINGUAL_TYPING.equals(key)) {
+            loadSettings();
+        }
     }
 
     @UsedForTesting

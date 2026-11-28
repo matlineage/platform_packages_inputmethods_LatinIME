@@ -27,6 +27,8 @@ import com.android.inputmethod.latin.utils.SuggestionResults;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -75,6 +77,14 @@ public interface DictionaryFacilitator {
     boolean isForLocale(final Locale locale);
 
     /**
+     * Returns whether this facilitator is configured for the given primary and additional locales.
+     */
+    default boolean isForLocales(@Nullable final Locale primaryLocale,
+            @Nonnull final Collection<Locale> additionalLocales) {
+        return isForLocale(primaryLocale);
+    }
+
+    /**
      * Returns whether this facilitator is exactly for this account.
      *
      * @param account the account to test against.
@@ -107,6 +117,18 @@ public interface DictionaryFacilitator {
 
     Locale getLocale();
 
+    /**
+     * Returns all active locales for this facilitator, primary first.
+     */
+    @Nonnull
+    default List<Locale> getLocales() {
+        final Locale locale = getLocale();
+        if (locale == null) {
+            return Collections.emptyList();
+        }
+        return Collections.singletonList(locale);
+    }
+
     boolean usesContacts();
 
     String getAccount();
@@ -120,6 +142,20 @@ public interface DictionaryFacilitator {
             @Nullable final String account,
             final String dictNamePrefix,
             @Nullable final DictionaryInitializationListener listener);
+
+    default void resetDictionaries(
+            final Context context,
+            final Locale newLocale,
+            final boolean useContactsDict,
+            final boolean usePersonalizedDicts,
+            final boolean forceReloadMainDictionary,
+            @Nullable final String account,
+            final String dictNamePrefix,
+            @Nullable final DictionaryInitializationListener listener,
+            @Nonnull final Collection<Locale> additionalLocales) {
+        resetDictionaries(context, newLocale, useContactsDict, usePersonalizedDicts,
+                forceReloadMainDictionary, account, dictNamePrefix, listener);
+    }
 
     @UsedForTesting
     void resetDictionariesForTesting(

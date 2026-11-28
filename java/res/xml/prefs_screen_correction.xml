@@ -77,4 +77,10 @@
         android:summary="@string/bigram_prediction_summary"
         android:defaultValue="true"
         android:persistent="true" />
+    <SwitchPreferenceCompat
+        android:key="pref_key_multilingual_typing"
+        android:title="@string/multilingual_typing"
+        android:summary="@string/multilingual_typing_summary"
+        android:defaultValue="true"
+        android:persistent="true" />
 </PreferenceScreen>

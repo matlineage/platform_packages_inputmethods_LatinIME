@@ -39,6 +39,7 @@ import java.io.File;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -68,7 +69,9 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
     // dictionary.
     private static final int CAPITALIZED_FORM_MAX_PROBABILITY_FOR_INSERT = 140;
 
-    private DictionaryGroup mDictionaryGroup = new DictionaryGroup();
+    private volatile DictionaryGroup mDictionaryGroup = new DictionaryGroup();
+    private final ConcurrentHashMap<Locale, DictionaryGroup> mAdditionalDictionaryGroups =
+            new ConcurrentHashMap<>();
     private volatile CountDownLatch mLatchForWaitingLoadingMainDictionaries = new CountDownLatch(0);
     // To synchronize assigning mDictionaryGroup to ensure closing dictionaries.
     private final Object mLock = new Object();
@@ -102,6 +105,21 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
     @Override
     public boolean isForLocale(final Locale locale) {
         return locale != null && locale.equals(mDictionaryGroup.mLocale);
+    }
+
+    @Override
+    public boolean isForLocales(@Nullable final Locale primaryLocale,
+            @Nonnull final Collection<Locale> additionalLocales) {
+        if (!isForLocale(primaryLocale)) {
+            return false;
+        }
+        final HashSet<Locale> expected = new HashSet<>(additionalLocales);
+        expected.remove(primaryLocale);
+        final HashSet<Locale> current;
+        synchronized (mLock) {
+            current = new HashSet<>(mAdditionalDictionaryGroups.keySet());
+        }
+        return expected.equals(current);
     }
 
     /**
@@ -238,6 +256,27 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
     }
 
     @Override
+    @Nonnull
+    public List<Locale> getLocales() {
+        final DictionaryGroup primaryGroup;
+        final ArrayList<Locale> additionalLocales;
+        synchronized (mLock) {
+            primaryGroup = mDictionaryGroup;
+            additionalLocales = new ArrayList<>(mAdditionalDictionaryGroups.keySet());
+        }
+        final ArrayList<Locale> locales = new ArrayList<>();
+        if (primaryGroup.mLocale != null) {
+            locales.add(primaryGroup.mLocale);
+        }
+        for (final Locale locale : additionalLocales) {
+            if (locale != null && !locale.equals(primaryGroup.mLocale)) {
+                locales.add(locale);
+            }
+        }
+        return locales;
+    }
+
+    @Override
     public boolean usesContacts() {
         return mDictionaryGroup.getSubDict(Dictionary.TYPE_CONTACTS) != null;
     }
@@ -285,12 +324,25 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             @Nullable final String account,
             final String dictNamePrefix,
             @Nullable final DictionaryInitializationListener listener) {
-        final HashMap<Locale, ArrayList<String>> existingDictionariesToCleanup = new HashMap<>();
-        // TODO: Make subDictTypesToUse configurable by resource or a static final list.
+        resetDictionaries(context, newLocale, useContactsDict, usePersonalizedDicts,
+                forceReloadMainDictionary, account, dictNamePrefix, listener,
+                Collections.<Locale>emptyList());
+    }
+
+    @Override
+    public void resetDictionaries(
+            final Context context,
+            final Locale newLocale,
+            final boolean useContactsDict,
+            final boolean usePersonalizedDicts,
+            final boolean forceReloadMainDictionary,
+            @Nullable final String account,
+            final String dictNamePrefix,
+            @Nullable final DictionaryInitializationListener listener,
+            @Nonnull final Collection<Locale> additionalLocales) {
         final HashSet<String> subDictTypesToUse = new HashSet<>();
         subDictTypesToUse.add(Dictionary.TYPE_USER);
 
-        // Do not use contacts dictionary if we do not have permissions to read contacts.
         final boolean contactsPermissionGranted = PermissionsUtil.checkAllPermissionsGranted(
                 context, Manifest.permission.READ_CONTACTS);
         if (useContactsDict && contactsPermissionGranted) {
@@ -300,60 +352,38 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             subDictTypesToUse.add(Dictionary.TYPE_USER_HISTORY);
         }
 
-        // Gather all dictionaries. We'll remove them from the list to clean up later.
-        final ArrayList<String> dictTypeForLocale = new ArrayList<>();
-        existingDictionariesToCleanup.put(newLocale, dictTypeForLocale);
-        final DictionaryGroup currentDictionaryGroupForLocale =
-                findDictionaryGroupWithLocale(mDictionaryGroup, newLocale);
-        if (currentDictionaryGroupForLocale != null) {
-            for (final String dictType : DYNAMIC_DICTIONARY_TYPES) {
-                if (currentDictionaryGroupForLocale.hasDict(dictType, account)) {
-                    dictTypeForLocale.add(dictType);
-                }
-            }
-            if (currentDictionaryGroupForLocale.hasDict(Dictionary.TYPE_MAIN, account)) {
-                dictTypeForLocale.add(Dictionary.TYPE_MAIN);
+        final HashSet<Locale> normalizedAdditionalLocales = new HashSet<>();
+        for (final Locale locale : additionalLocales) {
+            if (locale != null && !locale.equals(newLocale)) {
+                normalizedAdditionalLocales.add(locale);
             }
         }
 
-        final DictionaryGroup dictionaryGroupForLocale =
-                findDictionaryGroupWithLocale(mDictionaryGroup, newLocale);
-        final ArrayList<String> dictTypesToCleanupForLocale =
-                existingDictionariesToCleanup.get(newLocale);
-        final boolean noExistingDictsForThisLocale = (null == dictionaryGroupForLocale);
-
-        final Dictionary mainDict;
-        if (forceReloadMainDictionary || noExistingDictsForThisLocale
-                || !dictionaryGroupForLocale.hasDict(Dictionary.TYPE_MAIN, account)) {
-            mainDict = null;
-        } else {
-            mainDict = dictionaryGroupForLocale.getDict(Dictionary.TYPE_MAIN);
-            dictTypesToCleanupForLocale.remove(Dictionary.TYPE_MAIN);
-        }
-
-        final Map<String, ExpandableBinaryDictionary> subDicts = new HashMap<>();
-        for (final String subDictType : subDictTypesToUse) {
-            final ExpandableBinaryDictionary subDict;
-            if (noExistingDictsForThisLocale
-                    || !dictionaryGroupForLocale.hasDict(subDictType, account)) {
-                // Create a new dictionary.
-                subDict = getSubDict(subDictType, context, newLocale, null /* dictFile */,
-                        dictNamePrefix, account);
-            } else {
-                // Reuse the existing dictionary, and don't close it at the end
-                subDict = dictionaryGroupForLocale.getSubDict(subDictType);
-                dictTypesToCleanupForLocale.remove(subDictType);
-            }
-            subDicts.put(subDictType, subDict);
-        }
-        DictionaryGroup newDictionaryGroup =
-                new DictionaryGroup(newLocale, mainDict, account, subDicts);
-
-        // Replace Dictionaries.
-        final DictionaryGroup oldDictionaryGroup;
+        final DictionaryGroup oldPrimaryGroup;
+        final HashMap<Locale, DictionaryGroup> oldAdditionalGroups;
         synchronized (mLock) {
-            oldDictionaryGroup = mDictionaryGroup;
-            mDictionaryGroup = newDictionaryGroup;
+            oldPrimaryGroup = mDictionaryGroup;
+            oldAdditionalGroups = new HashMap<>(mAdditionalDictionaryGroups);
+        }
+
+        final DictionaryGroup newPrimaryGroup = createDictionaryGroupForLocale(context, newLocale,
+                subDictTypesToUse, forceReloadMainDictionary, account, dictNamePrefix,
+                true /* isPrimary */, oldPrimaryGroup, oldAdditionalGroups);
+
+        final HashMap<Locale, DictionaryGroup> newAdditionalGroups = new HashMap<>();
+        for (final Locale locale : normalizedAdditionalLocales) {
+            final DictionaryGroup reusedGroup = findReusableDictionaryGroup(locale, oldPrimaryGroup,
+                    oldAdditionalGroups);
+            newAdditionalGroups.put(locale, createDictionaryGroupForLocale(context, locale,
+                    subDictTypesToUse, forceReloadMainDictionary, account, dictNamePrefix,
+                    false /* isPrimary */, reusedGroup, oldAdditionalGroups));
+        }
+
+        final ArrayList<DictionaryGroup> groupsToClose = new ArrayList<>();
+        synchronized (mLock) {
+            mDictionaryGroup = newPrimaryGroup;
+            mAdditionalDictionaryGroups.clear();
+            mAdditionalDictionaryGroups.putAll(newAdditionalGroups);
             if (hasAtLeastOneUninitializedMainDictionary()) {
                 asyncReloadUninitializedMainDictionaries(context, newLocale, listener);
             }
@@ -362,15 +392,12 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             listener.onUpdateMainDictionaryAvailability(hasAtLeastOneInitializedMainDictionary());
         }
 
-        // Clean up old dictionaries.
-        for (final Locale localeToCleanUp : existingDictionariesToCleanup.keySet()) {
-            final ArrayList<String> dictTypesToCleanUp =
-                    existingDictionariesToCleanup.get(localeToCleanUp);
-            final DictionaryGroup dictionarySetToCleanup =
-                    findDictionaryGroupWithLocale(oldDictionaryGroup, localeToCleanUp);
-            for (final String dictType : dictTypesToCleanUp) {
-                dictionarySetToCleanup.closeDict(dictType);
-            }
+        final ArrayList<DictionaryGroup> activeGroups = new ArrayList<>();
+        activeGroups.add(newPrimaryGroup);
+        activeGroups.addAll(newAdditionalGroups.values());
+        closeUnusedDictsInGroup(oldPrimaryGroup, activeGroups);
+        for (final DictionaryGroup oldGroup : oldAdditionalGroups.values()) {
+            closeUnusedDictsInGroup(oldGroup, activeGroups);
         }
 
         if (mValidSpellingWordWriteCache != null) {
@@ -378,36 +405,129 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
         }
     }
 
-    private void asyncReloadUninitializedMainDictionaries(final Context context,
-            final Locale locale, final DictionaryInitializationListener listener) {
-        final CountDownLatch latchForWaitingLoadingMainDictionary = new CountDownLatch(1);
-        mLatchForWaitingLoadingMainDictionaries = latchForWaitingLoadingMainDictionary;
-        ExecutorUtils.getBackgroundExecutor(ExecutorUtils.KEYBOARD).execute(new Runnable() {
-            @Override
-            public void run() {
-                doReloadUninitializedMainDictionaries(
-                        context, locale, listener, latchForWaitingLoadingMainDictionary);
+    @Nullable
+    private static DictionaryGroup findReusableDictionaryGroup(final Locale locale,
+            @Nullable final DictionaryGroup primaryGroup,
+            @Nonnull final Map<Locale, DictionaryGroup> additionalGroups) {
+        if (primaryGroup != null && locale.equals(primaryGroup.mLocale)) {
+            return primaryGroup;
+        }
+        return additionalGroups.get(locale);
+    }
+
+    private DictionaryGroup createDictionaryGroupForLocale(final Context context,
+            final Locale locale, final HashSet<String> subDictTypesToUse,
+            final boolean forceReloadMainDictionary, @Nullable final String account,
+            final String dictNamePrefix, final boolean isPrimary,
+            @Nullable final DictionaryGroup reusableGroup,
+            @Nonnull final Map<Locale, DictionaryGroup> allOldGroups) {
+        final boolean noExistingDictsForThisLocale = reusableGroup == null;
+        final Dictionary mainDict;
+        if (forceReloadMainDictionary || noExistingDictsForThisLocale
+                || !reusableGroup.hasDict(Dictionary.TYPE_MAIN, account)) {
+            mainDict = null;
+        } else {
+            mainDict = reusableGroup.getDict(Dictionary.TYPE_MAIN);
+        }
+
+        final Map<String, ExpandableBinaryDictionary> subDicts = new HashMap<>();
+        for (final String subDictType : subDictTypesToUse) {
+            final ExpandableBinaryDictionary subDict;
+            if (noExistingDictsForThisLocale
+                    || !reusableGroup.hasDict(subDictType, account)) {
+                subDict = getSubDict(subDictType, context, locale, null /* dictFile */,
+                        dictNamePrefix, account);
+            } else {
+                subDict = reusableGroup.getSubDict(subDictType);
             }
-        });
+            subDicts.put(subDictType, subDict);
+        }
+        final DictionaryGroup group = new DictionaryGroup(locale, mainDict, account, subDicts);
+        if (!isPrimary) {
+            group.mWeightForTypingInLocale =
+                    DictionaryGroup.WEIGHT_FOR_TYPING_IN_NOT_MOST_PROBABLE_LANGUAGE;
+            group.mWeightForGesturingInLocale =
+                    DictionaryGroup.WEIGHT_FOR_GESTURING_IN_NOT_MOST_PROBABLE_LANGUAGE;
+        }
+        return group;
+    }
+
+    private static boolean isDictInGroups(@Nullable final Dictionary dict,
+            @Nonnull final Collection<DictionaryGroup> groups) {
+        if (dict == null) {
+            return false;
+        }
+        for (final DictionaryGroup group : groups) {
+            if (group == null) {
+                continue;
+            }
+            if (dict == group.mMainDict) {
+                return true;
+            }
+            for (final ExpandableBinaryDictionary subDict : group.mSubDictMap.values()) {
+                if (dict == subDict) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void closeUnusedDictsInGroup(@Nullable final DictionaryGroup oldGroup,
+            @Nonnull final Collection<DictionaryGroup> activeGroups) {
+        if (oldGroup == null) {
+            return;
+        }
+        for (final String dictType : ALL_DICTIONARY_TYPES) {
+            final Dictionary dict = Dictionary.TYPE_MAIN.equals(dictType)
+                    ? oldGroup.mMainDict : oldGroup.getSubDict(dictType);
+            if (dict != null && !isDictInGroups(dict, activeGroups)) {
+                oldGroup.closeDict(dictType);
+            }
+        }
+    }
+
+    private void asyncReloadUninitializedMainDictionaries(final Context context,
+            final Locale primaryLocale, final DictionaryInitializationListener listener) {
+        final ArrayList<Locale> localesToLoad = new ArrayList<>();
+        for (final DictionaryGroup group : getAllDictionaryGroups()) {
+            if (group.mLocale != null && isMainDictUninitialized(group)) {
+                localesToLoad.add(group.mLocale);
+            }
+        }
+        final CountDownLatch latchForWaitingLoadingMainDictionary =
+                new CountDownLatch(localesToLoad.size());
+        mLatchForWaitingLoadingMainDictionaries = latchForWaitingLoadingMainDictionary;
+        if (localesToLoad.isEmpty()) {
+            return;
+        }
+        for (final Locale locale : localesToLoad) {
+            ExecutorUtils.getBackgroundExecutor(ExecutorUtils.KEYBOARD).execute(new Runnable() {
+                @Override
+                public void run() {
+                    doReloadUninitializedMainDictionaries(
+                            context, locale, listener, latchForWaitingLoadingMainDictionary);
+                }
+            });
+        }
     }
 
     void doReloadUninitializedMainDictionaries(final Context context, final Locale locale,
             final DictionaryInitializationListener listener,
             final CountDownLatch latchForWaitingLoadingMainDictionary) {
-        final DictionaryGroup dictionaryGroup =
-                findDictionaryGroupWithLocale(mDictionaryGroup, locale);
+        final DictionaryGroup dictionaryGroup = findDictionaryGroupByLocale(locale);
         if (null == dictionaryGroup) {
-            // This should never happen, but better safe than crashy
             Log.w(TAG, "Expected a dictionary group for " + locale + " but none found");
+            latchForWaitingLoadingMainDictionary.countDown();
             return;
         }
         final Dictionary mainDict =
                 DictionaryFactory.createMainDictionaryFromManager(context, locale);
         synchronized (mLock) {
-            if (locale.equals(dictionaryGroup.mLocale)) {
-                dictionaryGroup.setMainDict(mainDict);
+            final DictionaryGroup currentGroup = findDictionaryGroupByLocale(locale);
+            if (currentGroup != null && locale.equals(currentGroup.mLocale)) {
+                currentGroup.setMainDict(mainDict);
             } else {
-                // Dictionary facilitator has been reset for another locale.
                 mainDict.close();
             }
         }
@@ -415,6 +535,17 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             listener.onUpdateMainDictionaryAvailability(hasAtLeastOneInitializedMainDictionary());
         }
         latchForWaitingLoadingMainDictionary.countDown();
+    }
+
+    @Nullable
+    private DictionaryGroup findDictionaryGroupByLocale(@Nullable final Locale locale) {
+        if (locale == null) {
+            return null;
+        }
+        if (locale.equals(mDictionaryGroup.mLocale)) {
+            return mDictionaryGroup;
+        }
+        return mAdditionalDictionaryGroups.get(locale);
     }
 
     @UsedForTesting
@@ -445,17 +576,29 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
                 subDicts.put(dictType, dict);
             }
         }
-        mDictionaryGroup = new DictionaryGroup(locale, mainDictionary, account, subDicts);
+        synchronized (mLock) {
+            mDictionaryGroup = new DictionaryGroup(locale, mainDictionary, account, subDicts);
+            mAdditionalDictionaryGroups.clear();
+        }
     }
 
     public void closeDictionaries() {
         final DictionaryGroup dictionaryGroupToClose;
+        final ArrayList<DictionaryGroup> additionalGroupsToClose;
         synchronized (mLock) {
             dictionaryGroupToClose = mDictionaryGroup;
+            additionalGroupsToClose = new ArrayList<>(mAdditionalDictionaryGroups.values());
             mDictionaryGroup = new DictionaryGroup();
+            mAdditionalDictionaryGroups.clear();
         }
-        for (final String dictType : ALL_DICTIONARY_TYPES) {
-            dictionaryGroupToClose.closeDict(dictType);
+        final ArrayList<DictionaryGroup> groupsToClose = new ArrayList<>();
+        groupsToClose.add(dictionaryGroupToClose);
+        groupsToClose.addAll(additionalGroupsToClose);
+        for (final DictionaryGroup group : groupsToClose) {
+            if (group == null) continue;
+            for (final String dictType : ALL_DICTIONARY_TYPES) {
+                group.closeDict(dictType);
+            }
         }
     }
 
@@ -467,19 +610,35 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
     // The main dictionaries are loaded asynchronously.  Don't cache the return value
     // of these methods.
     public boolean hasAtLeastOneInitializedMainDictionary() {
-        final Dictionary mainDict = mDictionaryGroup.getDict(Dictionary.TYPE_MAIN);
-        if (mainDict != null && mainDict.isInitialized()) {
-            return true;
+        for (final DictionaryGroup group : getAllDictionaryGroups()) {
+            if (isMainDictInitialized(group)) {
+                return true;
+            }
         }
         return false;
     }
 
     public boolean hasAtLeastOneUninitializedMainDictionary() {
-        final Dictionary mainDict = mDictionaryGroup.getDict(Dictionary.TYPE_MAIN);
-        if (mainDict == null || !mainDict.isInitialized()) {
+        final ArrayList<DictionaryGroup> groups = getAllDictionaryGroups();
+        if (groups.isEmpty()) {
             return true;
         }
+        for (final DictionaryGroup group : groups) {
+            if (isMainDictUninitialized(group)) {
+                return true;
+            }
+        }
         return false;
+    }
+
+    private static boolean isMainDictInitialized(@Nonnull final DictionaryGroup group) {
+        final Dictionary mainDict = group.getDict(Dictionary.TYPE_MAIN);
+        return mainDict != null && mainDict.isInitialized();
+    }
+
+    private static boolean isMainDictUninitialized(@Nonnull final DictionaryGroup group) {
+        final Dictionary mainDict = group.getDict(Dictionary.TYPE_MAIN);
+        return mainDict == null || !mainDict.isInitialized();
     }
 
     public void waitForLoadingMainDictionaries(final long timeout, final TimeUnit unit)
@@ -491,8 +650,11 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
     public void waitForLoadingDictionariesForTesting(final long timeout, final TimeUnit unit)
             throws InterruptedException {
         waitForLoadingMainDictionaries(timeout, unit);
-        for (final ExpandableBinaryDictionary dict : mDictionaryGroup.mSubDictMap.values()) {
-            dict.waitAllTasksForTests();
+        final ArrayList<DictionaryGroup> groups = getAllDictionaryGroups();
+        for (final DictionaryGroup group : groups) {
+            for (final ExpandableBinaryDictionary dict : group.mSubDictMap.values()) {
+                dict.waitAllTasksForTests();
+            }
         }
     }
 
@@ -523,20 +685,29 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             return;
         }
 
-        final String lowerCaseWord = originalWord.toLowerCase(getLocale());
-        final boolean lowerCaseValid = isValidSpellingWord(lowerCaseWord);
-        mValidSpellingWordWriteCache.put(lowerCaseWord, lowerCaseValid);
-
-        final String capitalWord =
-                StringUtils.capitalizeFirstAndDowncaseRest(originalWord, getLocale());
-        final boolean capitalValid;
-        if (lowerCaseValid) {
-            // The lower case form of the word is valid, so the upper case must be valid.
-            capitalValid = true;
-        } else {
-            capitalValid = isValidSpellingWord(capitalWord);
+        final ArrayList<Locale> locales = new ArrayList<>();
+        final Locale primaryLocale = getLocale();
+        if (primaryLocale != null) {
+            locales.add(primaryLocale);
         }
-        mValidSpellingWordWriteCache.put(capitalWord, capitalValid);
+        for (final DictionaryGroup group : getAllDictionaryGroups()) {
+            if (group.mLocale != null && !locales.contains(group.mLocale)) {
+                locales.add(group.mLocale);
+            }
+        }
+        if (locales.isEmpty()) {
+            locales.add(Locale.getDefault());
+        }
+        for (final Locale locale : locales) {
+            final String lowerCaseWord = originalWord.toLowerCase(locale);
+            final boolean lowerCaseValid = isValidSpellingWord(lowerCaseWord);
+            mValidSpellingWordWriteCache.put(lowerCaseWord, lowerCaseValid);
+
+            final String capitalWord =
+                    StringUtils.capitalizeFirstAndDowncaseRest(originalWord, locale);
+            final boolean capitalValid = lowerCaseValid || isValidSpellingWord(capitalWord);
+            mValidSpellingWordWriteCache.put(capitalWord, capitalValid);
+        }
     }
 
     private void addWordToUserHistory(final DictionaryGroup dictionaryGroup,
@@ -617,29 +788,71 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             NgramContext ngramContext, @Nonnull final Keyboard keyboard,
             SettingsValuesForSuggestion settingsValuesForSuggestion, int sessionId,
             int inputStyle) {
-        long proximityInfoHandle = keyboard.getProximityInfo().getNativeProximityInfo();
+        final long proximityInfoHandle = keyboard.getProximityInfo().getNativeProximityInfo();
         final SuggestionResults suggestionResults = new SuggestionResults(
                 SuggestedWords.MAX_SUGGESTIONS, ngramContext.isBeginningOfSentenceContext(),
                 false /* firstSuggestionExceedsConfidenceThreshold */);
-        final float[] weightOfLangModelVsSpatialModel =
-                new float[] { Dictionary.NOT_A_WEIGHT_OF_LANG_MODEL_VS_SPATIAL_MODEL };
-        for (final String dictType : ALL_DICTIONARY_TYPES) {
-            final Dictionary dictionary = mDictionaryGroup.getDict(dictType);
-            if (null == dictionary) continue;
+        final ArrayList<DictionaryGroup> groups = getAllDictionaryGroups();
+        final HashMap<String, SuggestedWordInfo> mergedSuggestions = new HashMap<>();
+        for (final DictionaryGroup group : groups) {
             final float weightForLocale = composedData.mIsBatchMode
-                    ? mDictionaryGroup.mWeightForGesturingInLocale
-                    : mDictionaryGroup.mWeightForTypingInLocale;
-            final ArrayList<SuggestedWordInfo> dictionarySuggestions =
-                    dictionary.getSuggestions(composedData, ngramContext,
+                    ? group.mWeightForGesturingInLocale
+                    : group.mWeightForTypingInLocale;
+            final float[] weightOfLangModelVsSpatialModel =
+                    new float[] { Dictionary.NOT_A_WEIGHT_OF_LANG_MODEL_VS_SPATIAL_MODEL };
+            for (final String dictType : ALL_DICTIONARY_TYPES) {
+                final Dictionary dictionary = group.getDict(dictType);
+                if (null == dictionary) continue;
+                final ArrayList<SuggestedWordInfo> dictionarySuggestions;
+                try {
+                    dictionarySuggestions = dictionary.getSuggestions(composedData, ngramContext,
                             proximityInfoHandle, settingsValuesForSuggestion, sessionId,
                             weightForLocale, weightOfLangModelVsSpatialModel);
-            if (null == dictionarySuggestions) continue;
-            suggestionResults.addAll(dictionarySuggestions);
-            if (null != suggestionResults.mRawSuggestions) {
-                suggestionResults.mRawSuggestions.addAll(dictionarySuggestions);
+                } catch (final RuntimeException e) {
+                    Log.e(TAG, "Exception getting suggestions from " + dictType
+                            + " for locale " + group.mLocale, e);
+                    continue;
+                }
+                if (null == dictionarySuggestions) continue;
+                for (final SuggestedWordInfo info : dictionarySuggestions) {
+                    final Locale wordLocale =
+                            (info.mSourceDict != null && info.mSourceDict.mLocale != null)
+                                    ? info.mSourceDict.mLocale : group.mLocale;
+                    final String key = wordLocale != null
+                            ? info.mWord.toLowerCase(wordLocale)
+                            : info.mWord.toLowerCase(Locale.ROOT);
+                    final SuggestedWordInfo existing = mergedSuggestions.get(key);
+                    if (existing == null || info.mScore > existing.mScore) {
+                        mergedSuggestions.put(key, info);
+                    }
+                    if (null != suggestionResults.mRawSuggestions) {
+                        suggestionResults.mRawSuggestions.add(info);
+                    }
+                }
             }
         }
+        suggestionResults.addAll(mergedSuggestions.values());
         return suggestionResults;
+    }
+
+    @Nonnull
+    private ArrayList<DictionaryGroup> getAllDictionaryGroups() {
+        final DictionaryGroup primaryGroup;
+        final ArrayList<DictionaryGroup> additionalGroups;
+        synchronized (mLock) {
+            primaryGroup = mDictionaryGroup;
+            additionalGroups = new ArrayList<>(mAdditionalDictionaryGroups.values());
+        }
+        final ArrayList<DictionaryGroup> groups = new ArrayList<>();
+        if (primaryGroup.mLocale != null) {
+            groups.add(primaryGroup);
+        }
+        for (final DictionaryGroup group : additionalGroups) {
+            if (group != null && group.mLocale != null) {
+                groups.add(group);
+            }
+        }
+        return groups;
     }
 
     public boolean isValidSpellingWord(final String word) {
@@ -661,17 +874,17 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
         if (TextUtils.isEmpty(word)) {
             return false;
         }
-        if (mDictionaryGroup.mLocale == null) {
+        final ArrayList<DictionaryGroup> groups = getAllDictionaryGroups();
+        if (groups.isEmpty()) {
             return false;
         }
-        for (final String dictType : dictionariesToCheck) {
-            final Dictionary dictionary = mDictionaryGroup.getDict(dictType);
-            // Ideally the passed map would come out of a {@link java.util.concurrent.Future} and
-            // would be immutable once it's finished initializing, but concretely a null test is
-            // probably good enough for the time being.
-            if (null == dictionary) continue;
-            if (dictionary.isValidWord(word)) {
-                return true;
+        for (final DictionaryGroup group : groups) {
+            for (final String dictType : dictionariesToCheck) {
+                final Dictionary dictionary = group.getDict(dictType);
+                if (null == dictionary) continue;
+                if (dictionary.isValidWord(word)) {
+                    return true;
+                }
             }
         }
         return false;
@@ -682,12 +895,14 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             return Dictionary.NOT_A_PROBABILITY;
         }
         int maxFreq = Dictionary.NOT_A_PROBABILITY;
-        for (final String dictType : ALL_DICTIONARY_TYPES) {
-            final Dictionary dictionary = mDictionaryGroup.getDict(dictType);
-            if (dictionary == null) continue;
-            final int tempFreq = dictionary.getFrequency(word);
-            if (tempFreq >= maxFreq) {
-                maxFreq = tempFreq;
+        for (final DictionaryGroup group : getAllDictionaryGroups()) {
+            for (final String dictType : ALL_DICTIONARY_TYPES) {
+                final Dictionary dictionary = group.getDict(dictType);
+                if (dictionary == null) continue;
+                final int tempFreq = dictionary.getFrequency(word);
+                if (tempFreq >= maxFreq) {
+                    maxFreq = tempFreq;
+                }
             }
         }
         return maxFreq;
@@ -721,10 +936,12 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
     @Override
     @Nonnull public List<DictionaryStats> getDictionaryStats(final Context context) {
         final ArrayList<DictionaryStats> statsOfEnabledSubDicts = new ArrayList<>();
-        for (final String dictType : DYNAMIC_DICTIONARY_TYPES) {
-            final ExpandableBinaryDictionary dictionary = mDictionaryGroup.getSubDict(dictType);
-            if (dictionary == null) continue;
-            statsOfEnabledSubDicts.add(dictionary.getDictionaryStats());
+        for (final DictionaryGroup group : getAllDictionaryGroups()) {
+            for (final String dictType : DYNAMIC_DICTIONARY_TYPES) {
+                final ExpandableBinaryDictionary dictionary = group.getSubDict(dictType);
+                if (dictionary == null) continue;
+                statsOfEnabledSubDicts.add(dictionary.getDictionaryStats());
+            }
         }
         return statsOfEnabledSubDicts;
     }

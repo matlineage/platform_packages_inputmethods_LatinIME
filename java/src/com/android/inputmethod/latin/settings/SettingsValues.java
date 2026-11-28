@@ -127,6 +127,7 @@ public class SettingsValues {
     public final float mKeyPreviewDismissEndYScale;
 
     @Nullable public final String mAccount;
+    public final boolean mMultilingualTypingEnabled;
 
     public SettingsValues(final Context context, final SharedPreferences prefs, final Resources res,
             @Nonnull final InputAttributes inputAttributes) {
@@ -198,6 +199,8 @@ public class SettingsValues {
         mCloudSyncEnabled = prefs.getBoolean(LocalSettingsConstants.PREF_ENABLE_CLOUD_SYNC, false);
         mAccount = prefs.getString(LocalSettingsConstants.PREF_ACCOUNT_NAME,
                 null /* default */);
+        mMultilingualTypingEnabled = prefs.getBoolean(
+                Settings.PREF_KEY_MULTILINGUAL_TYPING, true);
         mGestureFloatingPreviewTextEnabled = !mInputAttributes.mDisableGestureFloatingPreviewText
                 && prefs.getBoolean(Settings.PREF_GESTURE_FLOATING_PREVIEW_TEXT, true);
         mAutoCorrectionEnabledPerUserSettings = mAutoCorrectEnabled
