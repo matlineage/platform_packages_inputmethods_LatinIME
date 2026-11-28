@@ -69,6 +69,7 @@ public class RichInputMethodManager {
     private RichInputMethodSubtype mCurrentRichInputMethodSubtype;
     private InputMethodInfo mShortcutInputMethodInfo;
     private InputMethodSubtype mShortcutSubtype;
+    private long mLastSubtypeChangedMillis;
 
     private static final int INDEX_NOT_FOUND = -1;
 
@@ -321,6 +322,7 @@ public class RichInputMethodManager {
 
     public void onSubtypeChanged(@Nonnull final InputMethodSubtype newSubtype) {
         updateCurrentSubtype(newSubtype);
+        mLastSubtypeChangedMillis = System.currentTimeMillis();
         updateShortcutIme();
         if (DEBUG) {
             Log.w(TAG, "onSubtypeChanged: " + mCurrentRichInputMethodSubtype.getNameForLogging());
@@ -488,9 +490,22 @@ public class RichInputMethodManager {
                 imi, allowsImplicitlySelectedSubtypes);
     }
 
+    private static final long SUBTYPE_CHANGE_GRACE_PERIOD_MILLIS = 2000L;
+
     public void refreshSubtypeCaches() {
         mInputMethodInfoCache.clear();
-        updateCurrentSubtype(mImmWrapper.mImm.getCurrentInputMethodSubtype());
+        final InputMethodSubtype currentSystemSubtype =
+                mImmWrapper.mImm.getCurrentInputMethodSubtype();
+        final boolean withinGracePeriod =
+                System.currentTimeMillis() - mLastSubtypeChangedMillis
+                        < SUBTYPE_CHANGE_GRACE_PERIOD_MILLIS;
+        if (withinGracePeriod && mCurrentRichInputMethodSubtype != null
+                && !mCurrentRichInputMethodSubtype.getRawSubtype().equals(currentSystemSubtype)) {
+            // Avoid clobbering a recently selected subtype if IMM reports stale state.
+            updateShortcutIme();
+            return;
+        }
+        updateCurrentSubtype(currentSystemSubtype);
         updateShortcutIme();
     }
 

@@ -366,9 +366,11 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             oldAdditionalGroups = new HashMap<>(mAdditionalDictionaryGroups);
         }
 
+        final DictionaryGroup reusablePrimaryGroup =
+                findReusableDictionaryGroup(newLocale, oldPrimaryGroup, oldAdditionalGroups);
         final DictionaryGroup newPrimaryGroup = createDictionaryGroupForLocale(context, newLocale,
                 subDictTypesToUse, forceReloadMainDictionary, account, dictNamePrefix,
-                true /* isPrimary */, oldPrimaryGroup, oldAdditionalGroups);
+                true /* isPrimary */, reusablePrimaryGroup, oldAdditionalGroups);
 
         final HashMap<Locale, DictionaryGroup> newAdditionalGroups = new HashMap<>();
         for (final Locale locale : normalizedAdditionalLocales) {
@@ -421,24 +423,27 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             final String dictNamePrefix, final boolean isPrimary,
             @Nullable final DictionaryGroup reusableGroup,
             @Nonnull final Map<Locale, DictionaryGroup> allOldGroups) {
-        final boolean noExistingDictsForThisLocale = reusableGroup == null;
+        final DictionaryGroup localeMatchingReusableGroup =
+                (reusableGroup != null && locale.equals(reusableGroup.mLocale))
+                        ? reusableGroup : null;
+        final boolean noExistingDictsForThisLocale = localeMatchingReusableGroup == null;
         final Dictionary mainDict;
         if (forceReloadMainDictionary || noExistingDictsForThisLocale
-                || !reusableGroup.hasDict(Dictionary.TYPE_MAIN, account)) {
+                || !localeMatchingReusableGroup.hasDict(Dictionary.TYPE_MAIN, account)) {
             mainDict = null;
         } else {
-            mainDict = reusableGroup.getDict(Dictionary.TYPE_MAIN);
+            mainDict = localeMatchingReusableGroup.getDict(Dictionary.TYPE_MAIN);
         }
 
         final Map<String, ExpandableBinaryDictionary> subDicts = new HashMap<>();
         for (final String subDictType : subDictTypesToUse) {
             final ExpandableBinaryDictionary subDict;
             if (noExistingDictsForThisLocale
-                    || !reusableGroup.hasDict(subDictType, account)) {
+                    || !localeMatchingReusableGroup.hasDict(subDictType, account)) {
                 subDict = getSubDict(subDictType, context, locale, null /* dictFile */,
                         dictNamePrefix, account);
             } else {
-                subDict = reusableGroup.getSubDict(subDictType);
+                subDict = localeMatchingReusableGroup.getSubDict(subDictType);
             }
             subDicts.put(subDictType, subDict);
         }
@@ -670,12 +675,62 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
         for (int i = 0; i < words.length; i++) {
             final String currentWord = words[i];
             final boolean wasCurrentWordAutoCapitalized = (i == 0) ? wasAutoCapitalized : false;
-            addWordToUserHistory(mDictionaryGroup, ngramContextForCurrentWord, currentWord,
+            final DictionaryGroup targetGroup = getDictionaryGroupForHistory(currentWord);
+            addWordToUserHistory(targetGroup, ngramContextForCurrentWord, currentWord,
                     wasCurrentWordAutoCapitalized, (int) timeStampInSeconds,
                     blockPotentiallyOffensive);
             ngramContextForCurrentWord =
                     ngramContextForCurrentWord.getNextNgramContext(new WordInfo(currentWord));
         }
+    }
+
+    @Nonnull
+    private DictionaryGroup getDictionaryGroupForHistory(@Nonnull final String word) {
+        final ArrayList<DictionaryGroup> groups = getAllDictionaryGroups();
+        if (groups.isEmpty()) {
+            return mDictionaryGroup;
+        }
+        DictionaryGroup bestGroup = mDictionaryGroup.mLocale != null ? mDictionaryGroup : groups.get(0);
+        int bestFreq = Dictionary.NOT_A_PROBABILITY;
+        boolean bestValid = false;
+        for (final DictionaryGroup group : groups) {
+            int freq = Dictionary.NOT_A_PROBABILITY;
+            boolean valid = false;
+            for (final String dictType : ALL_DICTIONARY_TYPES) {
+                final Dictionary dictionary = group.getDict(dictType);
+                if (dictionary == null) continue;
+                if (dictionary.isValidWord(word)) {
+                    valid = true;
+                }
+                final int tempFreq = dictionary.getFrequency(word);
+                if (tempFreq > freq) {
+                    freq = tempFreq;
+                }
+            }
+            if (valid && (!bestValid || freq > bestFreq || bestGroup == mDictionaryGroup && !isValidWordInGroup(mDictionaryGroup, word))) {
+                bestGroup = group;
+                bestFreq = freq;
+                bestValid = true;
+            } else if (!bestValid && freq > bestFreq) {
+                bestGroup = group;
+                bestFreq = freq;
+            }
+        }
+        if (!bestValid && mDictionaryGroup.mLocale != null) {
+            return mDictionaryGroup;
+        }
+        return bestGroup;
+    }
+
+    private static boolean isValidWordInGroup(@Nonnull final DictionaryGroup group,
+            @Nonnull final String word) {
+        for (final String dictType : ALL_DICTIONARY_TYPES) {
+            final Dictionary dictionary = group.getDict(dictType);
+            if (dictionary != null && dictionary.isValidWord(word)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void putWordIntoValidSpellingWordCache(
@@ -793,6 +848,15 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
                 SuggestedWords.MAX_SUGGESTIONS, ngramContext.isBeginningOfSentenceContext(),
                 false /* firstSuggestionExceedsConfidenceThreshold */);
         final ArrayList<DictionaryGroup> groups = getAllDictionaryGroups();
+        final StringBuilder sb = new StringBuilder("getSuggestionResults groups=");
+        for (final DictionaryGroup group : groups) {
+            final Dictionary mainDict = group.getDict(Dictionary.TYPE_MAIN);
+            sb.append(group.mLocale)
+                    .append("[main=")
+                    .append(mainDict != null && mainDict.isInitialized())
+                    .append("] ");
+        }
+        Log.i(TAG, sb.toString());
         final HashMap<String, SuggestedWordInfo> mergedSuggestions = new HashMap<>();
         for (final DictionaryGroup group : groups) {
             final float weightForLocale = composedData.mIsBatchMode
