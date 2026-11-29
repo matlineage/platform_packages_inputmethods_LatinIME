@@ -132,6 +132,7 @@ public final class CorrectionSettingsFragment extends SubScreenFragment
             @Override
             public void feedbackValue(final int value) {}
         });
+    }
 
     private void overwriteUserDictionaryPreference(final Preference userDictionaryPreference) {
         final Activity activity = getActivity();
