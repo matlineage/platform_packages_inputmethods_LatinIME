@@ -69,7 +69,7 @@ final class SuggestionStripLayoutHelper {
     public final int mPadding;
     public final int mDividerWidth;
     public final int mSuggestionsStripHeight;
-    private final int mSuggestionsCountInStrip;
+    private int mSuggestionsCountInStrip;
     public final int mMoreSuggestionsRowHeight;
     private int mMaxMoreSuggestionsRow;
     public final float mMinMoreSuggestionsWidth;
@@ -89,8 +89,8 @@ final class SuggestionStripLayoutHelper {
     private final int mColorSuggested;
     private final float mAlphaObsoleted;
     private final float mCenterSuggestionWeight;
-    private final int mCenterPositionInStrip;
-    private final int mTypedWordPositionWhenAutocorrect;
+    private int mCenterPositionInStrip;
+    private int mTypedWordPositionWhenAutocorrect;
     private final Drawable mMoreSuggestionsHint;
     private static final String MORE_SUGGESTIONS_HINT = "\u2026";
 
@@ -161,6 +161,12 @@ final class SuggestionStripLayoutHelper {
 
     public int getMaxMoreSuggestionsRow() {
         return mMaxMoreSuggestionsRow;
+    }
+
+    public void setSuggestionsCountInStrip(final int suggestionsCountInStrip) {
+        mSuggestionsCountInStrip = Math.max(1, Math.min(suggestionsCountInStrip, mWordViews.size()));
+        mCenterPositionInStrip = mSuggestionsCountInStrip / 2;
+        mTypedWordPositionWhenAutocorrect = mCenterPositionInStrip - 1;
     }
 
     private int getMoreSuggestionsHeight() {

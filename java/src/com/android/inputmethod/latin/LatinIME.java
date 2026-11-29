@@ -693,6 +693,10 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         mSettings.loadSettings(this, locale, inputAttributes);
         final SettingsValues currentSettingsValues = mSettings.getCurrent();
         AudioAndHapticFeedbackManager.getInstance().onSettingsChanged(currentSettingsValues);
+        if (hasSuggestionStripView()) {
+            mSuggestionStripView.setSuggestionsCountInStrip(
+                    currentSettingsValues.mSuggestionsCountInStrip);
+        }
         // This method is called on startup and language switch, before the new layout has
         // been displayed. Opening dictionaries never affects responsivity as dictionaries are
         // asynchronously loaded.
@@ -940,6 +944,8 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         mSuggestionStripView = (SuggestionStripView)view.findViewById(R.id.suggestion_strip_view);
         if (hasSuggestionStripView()) {
             mSuggestionStripView.setListener(this, view);
+            mSuggestionStripView.setSuggestionsCountInStrip(
+                    mSettings.getCurrent().mSuggestionsCountInStrip);
         }
     }
 

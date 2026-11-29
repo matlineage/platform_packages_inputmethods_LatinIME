@@ -119,6 +119,7 @@ public class SettingsValues {
     public final boolean mIsInternal;
     public final boolean mHasCustomKeyPreviewAnimationParams;
     public final float mKeyboardHeightScale;
+    public final int mSuggestionsCountInStrip;
     public final int mKeyPreviewShowUpDuration;
     public final int mKeyPreviewDismissDuration;
     public final float mKeyPreviewShowUpStartXScale;
@@ -210,6 +211,9 @@ public class SettingsValues {
         mHasCustomKeyPreviewAnimationParams = prefs.getBoolean(
                 DebugSettings.PREF_HAS_CUSTOM_KEY_PREVIEW_ANIMATION_PARAMS, false);
         mKeyboardHeightScale = Settings.readKeyboardHeight(prefs, DEFAULT_SIZE_SCALE);
+        mSuggestionsCountInStrip = Math.max(3, Math.min(7,
+                Settings.readSuggestionsCountInStrip(prefs,
+                        res.getInteger(R.integer.config_suggestions_count_in_strip))));
         mKeyPreviewShowUpDuration = Settings.readKeyPreviewAnimationDuration(
                 prefs, DebugSettings.PREF_KEY_PREVIEW_SHOW_UP_DURATION,
                 res.getInteger(R.integer.config_key_preview_show_up_duration));

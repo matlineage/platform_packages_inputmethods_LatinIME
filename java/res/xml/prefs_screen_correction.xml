@@ -53,6 +53,11 @@
         android:title="@string/prefs_show_suggestions"
         android:defaultValue="true"
         android:persistent="true" />
+    <com.android.inputmethod.latin.settings.SeekBarDialogPreference
+        android:key="pref_suggestions_count_in_strip"
+        android:title="@string/prefs_suggestions_count_in_strip"
+        latin:minValue="3"
+        latin:maxValue="7" />
     <SwitchPreferenceCompat
         android:key="pref_show_clipboard_suggestions"
         android:title="@string/show_clipboard_suggestions"

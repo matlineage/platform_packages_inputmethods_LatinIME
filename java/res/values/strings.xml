@@ -144,6 +144,8 @@
     <string name="prefs_show_suggestions">Show correction suggestions</string>
     <!-- Description for show suggestions -->
     <string name="prefs_show_suggestions_summary">Display suggested words while typing</string>
+    <!-- Option to change the number of suggestions shown in the suggestion strip [CHAR_LIMIT=30] -->
+    <string name="prefs_suggestions_count_in_strip">Number of suggestions</string>
 
     <!-- Option to block potentially offensive words to be shown [CHAR_LIMIT=30] -->
     <string name="prefs_block_potentially_offensive_title">Block offensive words</string>

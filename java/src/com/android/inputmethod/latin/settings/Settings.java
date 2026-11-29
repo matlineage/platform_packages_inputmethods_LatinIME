@@ -65,6 +65,7 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     // PREF_SHOW_SUGGESTIONS_SETTING_OBSOLETE is obsolete. Use PREF_SHOW_SUGGESTIONS instead.
     public static final String PREF_SHOW_SUGGESTIONS_SETTING_OBSOLETE = "show_suggestions_setting";
     public static final String PREF_SHOW_SUGGESTIONS = "show_suggestions";
+    public static final String PREF_SUGGESTIONS_COUNT_IN_STRIP = "pref_suggestions_count_in_strip";
     public static final String PREF_KEY_USE_CONTACTS_DICT = "pref_key_use_contacts_dict";
     public static final String PREF_KEY_USE_PERSONALIZED_DICTS = "pref_key_use_personalized_dicts";
     public static final String PREF_KEY_USE_DOUBLE_SPACE_PERIOD =
@@ -372,6 +373,11 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
         final float percentage = prefs.getFloat(
                 PREF_KEYBOARD_HEIGHT_SCALE, UNDEFINED_PREFERENCE_VALUE_FLOAT);
         return (percentage != UNDEFINED_PREFERENCE_VALUE_FLOAT) ? percentage : defaultValue;
+    }
+
+    public static int readSuggestionsCountInStrip(final SharedPreferences prefs,
+            final int defaultValue) {
+        return prefs.getInt(PREF_SUGGESTIONS_COUNT_IN_STRIP, defaultValue);
     }
 
     public static boolean readSpaceTrackpadEnabled(final SharedPreferences prefs) {

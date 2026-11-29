@@ -367,6 +367,10 @@ public final class SuggestionStripView extends RelativeLayout implements OnClick
         mLayoutHelper.setMoreSuggestionsHeight(remainingHeight);
     }
 
+    public void setSuggestionsCountInStrip(final int suggestionsCountInStrip) {
+        mLayoutHelper.setSuggestionsCountInStrip(suggestionsCountInStrip);
+    }
+
     // This method checks if we should show the important notice (checks on permanent storage if
     // it has been shown once already or not, and if in the setup wizard). If applicable, it shows
     // the notice. In all cases, it returns true if it was shown, false otherwise.

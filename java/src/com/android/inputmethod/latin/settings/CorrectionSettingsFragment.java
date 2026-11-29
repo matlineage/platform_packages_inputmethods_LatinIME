@@ -91,7 +91,47 @@ public final class CorrectionSettingsFragment extends SubScreenFragment
         mUseContactsPreference = (SwitchPreferenceCompat) findPreference(
                 Settings.PREF_KEY_USE_CONTACTS_DICT);
         turnOffUseContactsIfNoPermission();
+        setupSuggestionsCountInStrip();
     }
+
+    private void setupSuggestionsCountInStrip() {
+        final SharedPreferences prefs = getSharedPreferences();
+        final SeekBarDialogPreference pref = (SeekBarDialogPreference)findPreference(
+                Settings.PREF_SUGGESTIONS_COUNT_IN_STRIP);
+        if (pref == null) {
+            return;
+        }
+        final int defaultValue = getResources().getInteger(
+                R.integer.config_suggestions_count_in_strip);
+        pref.setInterface(new SeekBarDialogPreference.ValueProxy() {
+            @Override
+            public void writeValue(final int value, final String key) {
+                prefs.edit().putInt(key, value).apply();
+            }
+
+            @Override
+            public void writeDefaultValue(final String key) {
+                prefs.edit().remove(key).apply();
+            }
+
+            @Override
+            public int readValue(final String key) {
+                return Settings.readSuggestionsCountInStrip(prefs, defaultValue);
+            }
+
+            @Override
+            public int readDefaultValue(final String key) {
+                return defaultValue;
+            }
+
+            @Override
+            public String getValueText(final int value) {
+                return String.valueOf(value);
+            }
+
+            @Override
+            public void feedbackValue(final int value) {}
+        });
 
     private void overwriteUserDictionaryPreference(final Preference userDictionaryPreference) {
         final Activity activity = getActivity();
