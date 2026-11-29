@@ -220,8 +220,7 @@ public final class ResourceUtils {
         } else {
             keyboardHeight = Float.parseFloat(keyboardHeightInDp) * dm.density;
         }
-        // 0.866 ~= TP1803 old 80% effective height (min-clamped 222.48dp * 0.8) / 205.6dp.
-        final float baseKeyboardHeight = keyboardHeight * 0.866f;
+        final float baseKeyboardHeight = keyboardHeight;
         final float maxKeyboardHeight = res.getFraction(
                 R.fraction.config_max_keyboard_height, dm.heightPixels, dm.heightPixels);
         float minKeyboardHeight = res.getFraction(
