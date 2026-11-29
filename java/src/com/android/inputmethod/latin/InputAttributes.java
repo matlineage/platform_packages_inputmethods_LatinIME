@@ -105,7 +105,6 @@ public final class InputAttributes {
         // Make sure that passwords are not displayed in {@link SuggestionStripView}.
         final boolean shouldSuppressSuggestions = mIsPasswordField
                 || InputTypeUtils.isEmailVariation(variation)
-                || InputType.TYPE_TEXT_VARIATION_URI == variation
                 || InputType.TYPE_TEXT_VARIATION_FILTER == variation
                 || flagAutoComplete;
         mShouldShowSuggestions = !shouldSuppressSuggestions;
@@ -127,6 +126,7 @@ public final class InputAttributes {
         // If it's not multiline and the autoCorrect flag is not set, then don't correct
         mInputTypeNoAutoCorrect =
                 (variation == InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT && !flagAutoCorrect)
+                || variation == InputType.TYPE_TEXT_VARIATION_URI
                 || flagNoSuggestions
                 || (!flagAutoCorrect && !flagMultiLine);
 
