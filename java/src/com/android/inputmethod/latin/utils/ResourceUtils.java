@@ -220,9 +220,8 @@ public final class ResourceUtils {
         } else {
             keyboardHeight = Float.parseFloat(keyboardHeightInDp) * dm.density;
         }
-        // Base height is 80% of the original default; the height scale preference is relative
-        // to this reduced baseline.
-        final float baseKeyboardHeight = keyboardHeight * 0.8f;
+        // 0.866 ~= TP1803 old 80% effective height (min-clamped 222.48dp * 0.8) / 205.6dp.
+        final float baseKeyboardHeight = keyboardHeight * 0.866f;
         final float maxKeyboardHeight = res.getFraction(
                 R.fraction.config_max_keyboard_height, dm.heightPixels, dm.heightPixels);
         float minKeyboardHeight = res.getFraction(
@@ -235,7 +234,7 @@ public final class ResourceUtils {
         }
         // Keyboard height will not exceed maxKeyboardHeight and will not be less than
         // minKeyboardHeight.
-        return (int)Math.max(Math.min(baseKeyboardHeight, maxKeyboardHeight), minKeyboardHeight);
+        return (int) Math.max(Math.min(baseKeyboardHeight, maxKeyboardHeight), minKeyboardHeight);
     }
 
     public static boolean isValidFraction(final float fraction) {
