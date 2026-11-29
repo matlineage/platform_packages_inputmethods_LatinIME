@@ -108,6 +108,9 @@ public final class SeekBarDialogPreference extends DialogPreference {
             mSlider = (Slider) view.findViewById(R.id.seek_bar_dialog_bar);
             mSlider.setValueFrom(pref.mMinValue);
             mSlider.setValueTo(pref.mMaxValue);
+            if (pref.mStepValue > 0) {
+                mSlider.setStepSize(pref.mStepValue);
+            }
             mValueView = (TextView) view.findViewById(R.id.seek_bar_dialog_value);
             final int value = pref.clipValue(pref.mValueProxy.readValue(pref.getKey()));
             mValueView.setText(pref.mValueProxy.getValueText(value));
