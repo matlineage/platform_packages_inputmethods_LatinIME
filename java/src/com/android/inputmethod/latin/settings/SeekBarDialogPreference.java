@@ -70,7 +70,7 @@ public final class SeekBarDialogPreference extends DialogPreference {
         if (mStepValue <= 1) {
             return clippedValue;
         }
-        return clippedValue - (clippedValue % mStepValue);
+        return mMinValue + ((clippedValue - mMinValue) / mStepValue) * mStepValue;
     }
 
     private void writeValue(final int value) {

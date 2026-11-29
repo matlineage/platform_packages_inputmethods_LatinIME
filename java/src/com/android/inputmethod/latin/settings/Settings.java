@@ -377,7 +377,9 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
 
     public static int readSuggestionsCountInStrip(final SharedPreferences prefs,
             final int defaultValue) {
-        return prefs.getInt(PREF_SUGGESTIONS_COUNT_IN_STRIP, defaultValue);
+        final int value = prefs.getInt(PREF_SUGGESTIONS_COUNT_IN_STRIP, defaultValue);
+        final int clamped = Math.max(3, Math.min(7, value));
+        return (clamped % 2 == 0) ? clamped + 1 : clamped;
     }
 
     public static boolean readSpaceTrackpadEnabled(final SharedPreferences prefs) {

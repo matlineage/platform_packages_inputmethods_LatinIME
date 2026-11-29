@@ -481,11 +481,7 @@ final class SuggestionStripLayoutHelper {
     }
 
     private float getSuggestionWeight(final int positionInStrip) {
-        if (positionInStrip == mCenterPositionInStrip) {
-            return mCenterSuggestionWeight;
-        }
-        // TODO: Revisit this for cases of 5 or more suggestions
-        return (1.0f - mCenterSuggestionWeight) / (mSuggestionsCountInStrip - 1);
+        return 1.0f / mSuggestionsCountInStrip;
     }
 
     private int setupWordViewsAndReturnStartIndexOfMoreSuggestions(
