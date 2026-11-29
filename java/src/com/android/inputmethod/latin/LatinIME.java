@@ -787,8 +787,6 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
     private void resetDictionaryFacilitator(final Locale locale) {
         final SettingsValues settingsValues = mSettings.getCurrent();
         final java.util.List<Locale> additionalLocales = getAdditionalDictionaryLocales(locale);
-        Log.i(TAG, "resetDictionaryFacilitator: primary=" + locale
-                + " additional=" + additionalLocales);
         mDictionaryFacilitator.resetDictionaries(this /* context */, locale,
                 settingsValues.mUseContactsDict, settingsValues.mUsePersonalizedDicts,
                 false /* forceReloadMainDictionary */,
@@ -1008,7 +1006,6 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         mInputLogic.onSubtypeChanged(SubtypeLocaleUtils.getCombiningRulesExtraValue(subtype),
                 mSettings.getCurrent());
         loadKeyboard();
-        Log.i(TAG, "onCurrentInputMethodSubtypeChanged: " + subtype.getLocale());
         loadSettings();
     }
 

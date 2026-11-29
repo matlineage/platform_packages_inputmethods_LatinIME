@@ -848,15 +848,6 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
                 SuggestedWords.MAX_SUGGESTIONS, ngramContext.isBeginningOfSentenceContext(),
                 false /* firstSuggestionExceedsConfidenceThreshold */);
         final ArrayList<DictionaryGroup> groups = getAllDictionaryGroups();
-        final StringBuilder sb = new StringBuilder("getSuggestionResults groups=");
-        for (final DictionaryGroup group : groups) {
-            final Dictionary mainDict = group.getDict(Dictionary.TYPE_MAIN);
-            sb.append(group.mLocale)
-                    .append("[main=")
-                    .append(mainDict != null && mainDict.isInitialized())
-                    .append("] ");
-        }
-        Log.i(TAG, sb.toString());
         final HashMap<String, SuggestedWordInfo> mergedSuggestions = new HashMap<>();
         for (final DictionaryGroup group : groups) {
             final float weightForLocale = composedData.mIsBatchMode
